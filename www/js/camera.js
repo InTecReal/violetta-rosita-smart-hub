@@ -77,7 +77,9 @@ export function startMotionDetection(sensitivityPercent, onMotionDetected) {
     ctx.drawImage(video, 0, 0, 64, 48);
     const current = ctx.getImageData(0, 0, 64, 48).data;
 
-    if (prevFrameData) {
+    if (!prevFrameData) {
+      prevFrameData = new Uint8ClampedArray(current.length);
+    } else {
       let changedPixels = 0;
       const totalPixels = 64 * 48;
       for (let i = 0; i < current.length; i += 4) {
@@ -97,8 +99,8 @@ export function startMotionDetection(sensitivityPercent, onMotionDetected) {
       }
     }
 
-    prevFrameData = new Uint8ClampedArray(current);
-  }, 500);
+    prevFrameData.set(current);
+  }, 1000);
 }
 
 export function stopMotionDetection() {

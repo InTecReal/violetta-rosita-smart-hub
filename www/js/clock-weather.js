@@ -31,26 +31,34 @@ const WMO_CODES_IT = {
 export function startClock() {
   const timeEl = document.getElementById('clock-time');
   const dateEl = document.getElementById('clock-date');
+  const dateFmt = new Intl.DateTimeFormat('it-IT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+  let lastMinute = -1;
+  let lastDay = -1;
 
   const update = () => {
     const now = new Date();
+    const m = now.getMinutes();
+    if (m === lastMinute) return;
+    lastMinute = m;
+
     const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
+    const mm = String(m).padStart(2, '0');
     if (timeEl) timeEl.textContent = `${hh}:${mm}`;
 
-    if (dateEl) {
-      const formatted = new Intl.DateTimeFormat('it-IT', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      }).format(now);
-      dateEl.textContent = formatted;
+    const d = now.getDate();
+    if (d !== lastDay && dateEl) {
+      lastDay = d;
+      dateEl.textContent = dateFmt.format(now);
     }
   };
 
   update();
-  return setInterval(update, 1000);
+  return setInterval(update, 4000);
 }
 
 export function getSpokenTime() {

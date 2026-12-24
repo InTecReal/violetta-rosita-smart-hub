@@ -7,7 +7,7 @@ import {
 
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const conversationHistory = [];
-const MAX_HISTORY = 8;
+const MAX_HISTORY = 4;
 let discoveredVisionModel = null;
 
 export async function askGroqChat(userText, apiKey) {

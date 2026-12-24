@@ -267,12 +267,11 @@ export class WakeWordListener {
         } else if (this.isRecording) {
           const silenceMs = now - this.lastVoiceAt;
           const durationMs = now - this.speechStartAt;
-          // 520ms silence cut-off for ultra-snappy response
           if (silenceMs > 520 || durationMs > 9000) {
             this._finishClipRecording();
           }
         }
-      }, 65);
+      }, 120);
     } catch (err) {
       console.warn('getUserMedia audio negato:', err);
       this.enabled = false;
@@ -319,6 +318,7 @@ export class WakeWordListener {
 
       const finalType = this.recorder?.mimeType || 'audio/mp4';
       const blob = new Blob(this.chunks, { type: finalType });
+      this.chunks = [];
       if (blob.size < 3200) return;
 
       await this._transcribeWithGroqWhisper(blob, finalType);
