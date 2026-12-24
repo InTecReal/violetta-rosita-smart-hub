@@ -95,7 +95,7 @@ async function callVisionWithModel(modelId, promptText, base64DataUrl, apiKey) {
         }
       ],
       temperature: 0.45,
-      max_tokens: 160
+      max_tokens: 600
     })
   });
 }
