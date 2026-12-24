@@ -33,8 +33,8 @@ export async function askGroqChat(userText, apiKey) {
         { role: 'system', content: SYSTEM_PROMPT_IT },
         ...conversationHistory
       ],
-      temperature: 0.65,
-      max_tokens: 260
+      temperature: 0.6,
+      max_tokens: 180
     })
   });
 

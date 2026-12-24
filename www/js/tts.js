@@ -1,5 +1,7 @@
 let cachedVoices = [];
 let safetyTimer = null;
+let keepAliveTimer = null;
+let activeSpeakToken = 0;
 
 export function initTTS(onVoicesUpdated) {
   if (!('speechSynthesis' in window)) return;
@@ -20,7 +22,6 @@ export function initTTS(onVoicesUpdated) {
 export function getItalianVoices() {
   const voices = cachedVoices.length ? cachedVoices : (window.speechSynthesis?.getVoices() || []);
   const italian = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('it'));
-  // Prioritize Enhanced / Siri / Premium voices
   return italian.sort((a, b) => {
     const score = (v) => {
       const n = v.name.toLowerCase();
@@ -39,55 +40,123 @@ export function sanitizeForSpeech(text) {
     .trim();
 }
 
+function splitIntoChunks(text) {
+  // Split into short natural phrases so iOS 15 WebKit TTS never stalls mid-sentence
+  const rawParts = text.match(/[^.!?;:]+[.!?;:]*/g) || [text];
+  const chunks = [];
+  for (const part of rawParts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (trimmed.length <= 130) {
+      chunks.push(trimmed);
+    } else {
+      // Split long clauses on commas
+      const subParts = trimmed.split(/,\s*/);
+      let buf = '';
+      for (const sp of subParts) {
+        if ((buf + ', ' + sp).length > 130 && buf) {
+          chunks.push(buf.trim());
+          buf = sp;
+        } else {
+          buf = buf ? `${buf}, ${sp}` : sp;
+        }
+      }
+      if (buf.trim()) chunks.push(buf.trim());
+    }
+  }
+  return chunks.length ? chunks : [text];
+}
+
 export function speak(text, settings, callbacks = {}) {
   const { onStart, onEnd } = callbacks;
   const cleanText = sanitizeForSpeech(text);
 
   if (!cleanText || !('speechSynthesis' in window)) {
-    if (typeof onEnd === 'function') onEnd();
+    onEnd?.();
     return;
   }
 
+  activeSpeakToken++;
+  const myToken = activeSpeakToken;
+
   clearTimeout(safetyTimer);
+  clearInterval(keepAliveTimer);
   try {
     window.speechSynthesis.cancel();
   } catch {
     // Ignore
   }
 
-  const utterance = new SpeechSynthesisUtterance(cleanText);
-  utterance.lang = 'it-IT';
-  utterance.volume = Math.max(0, Math.min(1, (settings?.volume ?? 100) / 100));
-  utterance.rate = 1.0;
-  utterance.pitch = 1.03;
-
   const voices = getItalianVoices();
+  let chosenVoice = null;
   if (settings?.voiceURI) {
-    const selected = voices.find((v) => v.voiceURI === settings.voiceURI);
-    if (selected) utterance.voice = selected;
-  } else if (voices.length > 0) {
-    utterance.voice = voices[0];
+    chosenVoice = voices.find((v) => v.voiceURI === settings.voiceURI) || null;
+  }
+  if (!chosenVoice && voices.length > 0) {
+    chosenVoice = voices[0];
   }
 
+  const chunks = splitIntoChunks(cleanText);
+  let idx = 0;
   let finished = false;
-  const finish = () => {
-    if (finished) return;
+
+  const finishAll = () => {
+    if (finished || myToken !== activeSpeakToken) return;
     finished = true;
     clearTimeout(safetyTimer);
-    if (typeof onEnd === 'function') onEnd();
+    clearInterval(keepAliveTimer);
+    onEnd?.();
   };
 
-  utterance.onstart = () => {
-    if (typeof onStart === 'function') onStart();
+  onStart?.();
+
+  // iOS WebKit keep-alive prevents speechSynthesis from silently pausing
+  keepAliveTimer = setInterval(() => {
+    if (myToken !== activeSpeakToken || finished) {
+      clearInterval(keepAliveTimer);
+      return;
+    }
+    try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+    } catch {
+      // Ignore
+    }
+  }, 2500);
+
+  // Global safety timeout
+  const totalFallbackMs = Math.max(5000, cleanText.length * 105);
+  safetyTimer = setTimeout(finishAll, totalFallbackMs);
+
+  const speakNext = () => {
+    if (myToken !== activeSpeakToken || finished) return;
+    if (idx >= chunks.length) {
+      finishAll();
+      return;
+    }
+
+    const utt = new SpeechSynthesisUtterance(chunks[idx]);
+    utt.lang = 'it-IT';
+    utt.volume = Math.max(0, Math.min(1, (settings?.volume ?? 100) / 100));
+    utt.rate = 1.03;
+    utt.pitch = 1.02;
+    if (chosenVoice) utt.voice = chosenVoice;
+
+    let chunkDone = false;
+    const onChunkFinish = () => {
+      if (chunkDone || myToken !== activeSpeakToken) return;
+      chunkDone = true;
+      idx++;
+      speakNext();
+    };
+
+    utt.onend = onChunkFinish;
+    utt.onerror = onChunkFinish;
+
+    window.speechSynthesis.speak(utt);
   };
-  utterance.onend = finish;
-  utterance.onerror = finish;
 
-  if (typeof onStart === 'function') onStart();
-
-  // Safety fallback in case iOS WebKit drops onend
-  const fallbackMs = Math.max(4500, cleanText.length * 100);
-  safetyTimer = setTimeout(finish, fallbackMs);
-
-  window.speechSynthesis.speak(utterance);
+  // Small 40ms delay after cancel() avoids iOS 15 dropping the first utterance
+  setTimeout(speakNext, 40);
 }

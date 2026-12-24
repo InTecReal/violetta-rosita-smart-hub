@@ -4,17 +4,17 @@ const GROQ_WHISPER_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo';
 
 export class WakeWordListener {
-  constructor({ onWake, onCommand, onStatusChange, onInterim, getApiKey }) {
+  constructor({ onWake, onCommand, onStatusChange, onInterim, onProcessing, getApiKey }) {
     this.onWake = onWake;
     this.onCommand = onCommand;
     this.onStatusChange = onStatusChange;
     this.onInterim = onInterim;
+    this.onProcessing = onProcessing;
     this.getApiKey = getApiKey;
 
     this.recognition = null;
     this.enabled = false;
     this.pausedForTTS = false;
-    this.forceActive = false;
     this.followUpUntil = 0;
     this.restartTimer = null;
 
@@ -85,21 +85,24 @@ export class WakeWordListener {
         // Ignore
       }
     }
+    this.isRecording = false;
+    this.chunks = [];
+    this.voicedFrames = 0;
     this.onStatusChange?.('Parlando...', false);
   }
 
   resumeAfterTTS() {
     this.pausedForTTS = false;
+    this.isTranscribing = false;
     if (!this.enabled) return;
     if (this.useWhisperFallback) {
       this.onStatusChange?.('In ascolto (AI)', true);
     } else {
-      this._scheduleRestart(350);
+      this._scheduleRestart(250);
     }
   }
 
   triggerManualListen() {
-    this.forceActive = false;
     this.followUpUntil = Date.now() + 10000;
     this.onWake?.();
 
@@ -120,7 +123,7 @@ export class WakeWordListener {
       } catch {
         // Ignore
       }
-      this._scheduleRestart(150);
+      this._scheduleRestart(120);
     }
   }
 
@@ -163,7 +166,7 @@ export class WakeWordListener {
       const combined = (finalTranscript || interimTranscript).trim();
       const lower = combined.toLowerCase();
       const matchedWake = WAKE_WORDS.find((w) => lower.includes(w));
-      const inFollowUp = this.forceActive || Date.now() < this.followUpUntil;
+      const inFollowUp = Date.now() < this.followUpUntil;
 
       if (matchedWake || inFollowUp) {
         this.onWake?.();
@@ -177,19 +180,18 @@ export class WakeWordListener {
 
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        console.warn('webkitSpeechRecognition bloccato, attivo Whisper VAD fallback...');
         this.useWhisperFallback = true;
         this._startWhisperVAD();
         return;
       }
       if (this.enabled && !this.pausedForTTS && !this.useWhisperFallback) {
-        this._scheduleRestart(600);
+        this._scheduleRestart(450);
       }
     };
 
     rec.onend = () => {
       if (this.enabled && !this.pausedForTTS && !this.useWhisperFallback) {
-        this._scheduleRestart(280);
+        this._scheduleRestart(220);
       }
     };
 
@@ -197,17 +199,16 @@ export class WakeWordListener {
     try {
       rec.start();
     } catch {
-      this._scheduleRestart(700);
+      this._scheduleRestart(600);
     }
   }
 
   _processTranscript(cleanFinal) {
     const wakeRegex = new RegExp(`\\b(${WAKE_WORDS.join('|')})\\b[,:.!?\\s]*`, 'gi');
     const hasWake = WAKE_WORDS.some((w) => cleanFinal.toLowerCase().includes(w));
-    const inFollowUp = this.forceActive || Date.now() < this.followUpUntil;
+    const inFollowUp = Date.now() < this.followUpUntil;
 
     if (hasWake || inFollowUp) {
-      this.forceActive = false;
       this.followUpUntil = 0;
       const command = cleanFinal.replace(wakeRegex, '').trim();
       this.onCommand?.(command, cleanFinal);
@@ -257,8 +258,7 @@ export class WakeWordListener {
         const rms = Math.sqrt(sumSq / data.length);
         const now = Date.now();
 
-        // Lower threshold (0.016) catches the first syllable of "Violetta"
-        if (rms > 0.016) {
+        if (rms > 0.017) {
           this.lastVoiceAt = now;
           this.voicedFrames++;
           if (!this.isRecording) {
@@ -267,11 +267,12 @@ export class WakeWordListener {
         } else if (this.isRecording) {
           const silenceMs = now - this.lastVoiceAt;
           const durationMs = now - this.speechStartAt;
-          if (silenceMs > 1050 || durationMs > 9500) {
+          // 650ms silence cut-off for fast, snappy response
+          if (silenceMs > 650 || durationMs > 9000) {
             this._finishClipRecording();
           }
         }
-      }, 80);
+      }, 75);
     } catch (err) {
       console.warn('getUserMedia audio negato:', err);
       this.enabled = false;
@@ -312,14 +313,13 @@ export class WakeWordListener {
       const frames = this.voicedFrames;
       this.voicedFrames = 0;
 
-      // Ignore short percussive noises like table taps (< 500ms or < 4 voiced frames)
-      if (elapsed < 500 || frames < 4 || this.chunks.length === 0 || this.pausedForTTS) {
+      if (elapsed < 480 || frames < 4 || this.chunks.length === 0 || this.pausedForTTS) {
         return;
       }
 
       const finalType = this.recorder?.mimeType || 'audio/mp4';
       const blob = new Blob(this.chunks, { type: finalType });
-      if (blob.size < 3500) return;
+      if (blob.size < 3200) return;
 
       await this._transcribeWithGroqWhisper(blob, finalType);
     };
@@ -342,6 +342,10 @@ export class WakeWordListener {
     if (!apiKey) return;
 
     this.isTranscribing = true;
+    if (Date.now() < this.followUpUntil) {
+      this.onProcessing?.();
+    }
+
     try {
       const ext = mimeType.includes('mp4') ? 'm4a' : 'webm';
       const formData = new FormData();
@@ -360,11 +364,10 @@ export class WakeWordListener {
 
       const data = await res.json();
       const segs = data.segments || [];
-      // Filter out Whisper hallucinations on non-speech / table taps
       if (segs.length > 0) {
         const avgNoSpeech = segs.reduce((acc, s) => acc + (s.no_speech_prob ?? 0), 0) / segs.length;
         const avgLogProb = segs.reduce((acc, s) => acc + (s.avg_logprob ?? 0), 0) / segs.length;
-        if (avgNoSpeech > 0.6 || avgLogProb < -1.1) {
+        if (avgNoSpeech > 0.58 || avgLogProb < -1.05) {
           return;
         }
       }

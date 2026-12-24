@@ -163,7 +163,14 @@ async function startHubFlow() {
   // Initialize and start WakeWordListener SYNCHRONOUSLY before any await
   // so iOS 15.8.8 WebKit preserves the user-gesture token for webkitSpeechRecognition
   listener = new WakeWordListener({
-    onWake: () => setOrbState('listening'),
+    onWake: () => {
+      setOrbState('listening');
+      setHintText('Ti ascolto...');
+    },
+    onProcessing: () => {
+      setOrbState('thinking');
+      setHintText('Sto elaborando...');
+    },
     onInterim: (txt) => showCaption(txt, ''),
     getApiKey: () => settings.groqApiKey,
     onStatusChange: (label, active) => {
@@ -171,12 +178,6 @@ async function startHubFlow() {
       const badge = document.getElementById('mic-badge');
       if (textEl) textEl.textContent = label;
       if (badge) badge.classList.toggle('active-mic', Boolean(active));
-      if (label === 'Microfono negato') {
-        showCaption(
-          'Permesso microfono o Dettatura bloccato su iOS',
-          'Su iPhone vai in Impostazioni > Generali > Tastiera > Abilita Dettatura, e in Impostazioni > Safari > Microfono. Su iOS 15 le PWA da Home possono bloccare il riconoscimento vocale: prova da Safari o con l\'IPA TrollStore.'
-        );
-      }
     },
     onCommand: handleVoiceCommand
   });
@@ -364,12 +365,19 @@ function speakResponse(replyText, userText = '') {
     onStart: () => {
       listener?.pauseForTTS();
       setOrbState('speaking');
+      setHintText('Sto rispondendo...');
     },
     onEnd: () => {
       setOrbState('idle');
+      setHintText('Di\' "Violetta" o "Rosita" oppure tocca la sfera');
       listener?.resumeAfterTTS();
     }
   });
+}
+
+function setHintText(text) {
+  const el = document.getElementById('assistant-hint');
+  if (el) el.textContent = text;
 }
 
 function showCaption(userText, replyText) {
