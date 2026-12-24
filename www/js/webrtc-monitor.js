@@ -33,7 +33,8 @@ export function startWebRTCBroadcaster(roomCode, getStreamFn, ensureStreamFn) {
         return;
       }
       conn.send({ type: 'calling' });
-      hostPeer.call(conn.peer, stream);
+      const call = hostPeer.call(conn.peer, stream);
+      tuneVideoCall(call);
     });
   });
 
@@ -42,6 +43,7 @@ export function startWebRTCBroadcaster(roomCode, getStreamFn, ensureStreamFn) {
     const stream = getStreamFn?.();
     if (stream) {
       call.answer(stream);
+      tuneVideoCall(call);
     } else {
       call.close();
     }
@@ -174,4 +176,44 @@ export function disconnectMonitorRoom() {
 
 function sanitizeRoom(code) {
   return String(code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
+function tuneVideoCall(call) {
+  const pc = call?.peerConnection;
+  if (!pc) return;
+
+  // Prefer hardware-accelerated H.264 on iPhone 6s (Apple A9) for smooth 24fps streaming
+  try {
+    const caps = RTCRtpSender.getCapabilities?.('video');
+    if (caps?.codecs) {
+      const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
+      const rest = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== 'video/h264');
+      if (h264.length > 0) {
+        pc.getTransceivers?.().forEach((t) => {
+          if (t.sender?.track?.kind === 'video' && t.setCodecPreferences) {
+            t.setCodecPreferences([...h264, ...rest]);
+          }
+        });
+      }
+    }
+  } catch {
+    // Ignore on browsers without setCodecPreferences
+  }
+
+  // Cap bitrate to prevent Wi-Fi bufferbloat & frame drops
+  try {
+    pc.getSenders?.().forEach((sender) => {
+      if (sender.track?.kind === 'video' && sender.getParameters && sender.setParameters) {
+        const params = sender.getParameters();
+        if (!params.encodings || !params.encodings.length) {
+          params.encodings = [{}];
+        }
+        params.encodings[0].maxBitrate = 700000;
+        params.encodings[0].maxFramerate = 24;
+        sender.setParameters(params).catch(() => {});
+      }
+    });
+  } catch {
+    // Ignore
+  }
 }

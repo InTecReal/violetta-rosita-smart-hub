@@ -73,43 +73,53 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
   if (!apiKey) {
     return 'Inserisci la Groq API Key nelle impostazioni per usare la visione artificiale.';
   }
-  if (!base64DataUrl) {
+  if (!base64DataUrl || !base64DataUrl.startsWith('data:image/')) {
     return 'La fotocamera frontale non è ancora pronta.';
   }
 
-  const res = await fetch(GROQ_API_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model: GROQ_VISION_MODEL,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: `${promptText || 'Descrivi brevemente cosa vedi davanti alla fotocamera.'} Rispondi subito in italiano parlato naturale (1-2 frasi brevi), senza markdown, asterischi o emoji. Se vedi dita alzate o oggetti contabili, rispondi con precisione al numero.`
-            },
-            {
-              type: 'image_url',
-              image_url: { url: base64DataUrl }
-            }
-          ]
-        }
-      ],
-      temperature: 0.5,
-      max_tokens: 220
-    })
-  });
+  const modelsToTry = [GROQ_VISION_MODEL, 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+  let lastError = null;
 
-  if (!res.ok) {
+  for (const modelId of modelsToTry) {
+    const res = await fetch(GROQ_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `${promptText || 'Descrivi brevemente cosa vedi davanti alla fotocamera.'} Rispondi subito in italiano parlato naturale (1-2 frasi brevi), senza markdown, asterischi o emoji. Se vedi dita alzate o oggetti contabili, rispondi con precisione al numero.`
+              },
+              {
+                type: 'image_url',
+                image_url: { url: base64DataUrl }
+              }
+            ]
+          }
+        ],
+        temperature: 0.45,
+        max_tokens: 160
+      })
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content?.trim() || 'Non riesco a distinguere nulla in questo momento.';
+    }
+
     const errText = await res.text().catch(() => '');
-    throw new Error(`Groq Vision HTTP ${res.status}: ${errText}`);
+    lastError = new Error(`Groq Vision HTTP ${res.status}: ${errText}`);
+    if (res.status !== 404 && res.status !== 400 && res.status !== 503) {
+      throw lastError;
+    }
   }
 
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content?.trim() || 'Non riesco a distinguere nulla in questo momento.';
+  throw lastError || new Error('Groq Vision non disponibile');
 }

@@ -15,8 +15,9 @@ export async function startStealthCamera() {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: 'user',
-        width: { ideal: 640 },
-        height: { ideal: 480 }
+        width: { ideal: 480 },
+        height: { ideal: 360 },
+        frameRate: { ideal: 24, max: 30 }
       },
       audio: false
     });
@@ -40,14 +41,14 @@ export function setCameraPreviewVisible(visible) {
   video.classList.toggle('preview-visible', Boolean(visible));
 }
 
-export function captureFrameBase64(quality = 0.78) {
+export function captureFrameBase64(quality = 0.72) {
   const video = document.getElementById('stealth-video');
   const canvas = document.getElementById('vision-canvas');
   if (!video || !canvas || video.readyState < 2) return null;
 
-  const w = video.videoWidth || 640;
-  const h = video.videoHeight || 480;
-  const maxW = 640;
+  const w = video.videoWidth || 480;
+  const h = video.videoHeight || 360;
+  const maxW = 512;
   const scale = w > maxW ? maxW / w : 1;
 
   canvas.width = Math.round(w * scale);

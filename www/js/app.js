@@ -315,6 +315,7 @@ async function handleVoiceCommand(command, fullTranscript) {
   } catch (err) {
     console.error(err);
     speakResponse('Si è verificato un problema di connessione con Groq.', fullTranscript);
+    showCaption(fullTranscript, `Errore: ${err.message}`);
   }
 }
 
