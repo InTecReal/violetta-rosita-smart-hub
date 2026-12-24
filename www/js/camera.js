@@ -17,7 +17,7 @@ export async function startStealthCamera() {
         facingMode: 'user',
         width: { ideal: 480 },
         height: { ideal: 360 },
-        frameRate: { ideal: 24, max: 30 }
+        frameRate: { ideal: 30, min: 24, max: 30 }
       },
       audio: false
     });

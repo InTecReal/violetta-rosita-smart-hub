@@ -218,8 +218,8 @@ function tuneVideoCall(call) {
         if (!params.encodings || !params.encodings.length) {
           params.encodings = [{}];
         }
-        params.encodings[0].maxBitrate = 420000;
-        params.encodings[0].maxFramerate = 20;
+        params.encodings[0].maxBitrate = 650000;
+        params.encodings[0].maxFramerate = 30;
         sender.setParameters(params).catch(() => {});
       }
     });
