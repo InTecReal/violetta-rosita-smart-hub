@@ -99,7 +99,7 @@ export class WakeWordListener {
   }
 
   triggerManualListen() {
-    this.forceActive = true;
+    this.forceActive = false;
     this.followUpUntil = Date.now() + 10000;
     this.onWake?.();
 
