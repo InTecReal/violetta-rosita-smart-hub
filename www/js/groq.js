@@ -104,10 +104,10 @@ async function discoverAvailableVisionModels(apiKey) {
   const res = await fetch(GROQ_MODELS_URL, {
     headers: { Authorization: `Bearer ${apiKey}` }
   });
-  if (!res.ok) return [];
+  if (!res.ok) return { vision: [], all: [] };
   const data = await res.json();
   const ids = (data.data || []).map((m) => m.id).filter(Boolean);
-  return ids.filter((id) => {
+  const vision = ids.filter((id) => {
     const l = id.toLowerCase();
     if (l.includes('guard') || l.includes('whisper') || l.includes('tts') || l.includes('orpheus')) {
       return false;
@@ -119,9 +119,12 @@ async function discoverAvailableVisionModels(apiKey) {
       l.includes('llama-4') ||
       l.includes('pixtral') ||
       l.includes('vl') ||
-      l.includes('multimodal')
+      l.includes('multimodal') ||
+      l.includes('gemma-3') ||
+      l.includes('kimi')
     );
   });
+  return { vision, all: ids };
 }
 
 export async function askGroqVision(promptText, base64DataUrl, apiKey) {
@@ -158,7 +161,7 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
   }
 
   // Dynamic discovery via /openai/v1/models
-  const liveVisionModels = await discoverAvailableVisionModels(apiKey);
+  const { vision: liveVisionModels, all: allModels } = await discoverAvailableVisionModels(apiKey);
   for (const modelId of liveVisionModels) {
     if (candidates.includes(modelId)) continue;
     const res = await callVisionWithModel(modelId, promptText, base64DataUrl, apiKey);
@@ -170,7 +173,12 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
   }
 
   if (liveVisionModels.length === 0) {
-    return 'Il tuo account Groq non ha nessun modello Vision abilitato. Controlla i permessi dei modelli nella console di Groq.';
+    const listPreview = allModels.length ? ` Modelli trovati: ${allModels.join(', ')}` : '';
+    const replyEl = document.getElementById('caption-reply');
+    if (replyEl && listPreview) {
+      setTimeout(() => { replyEl.textContent = listPreview.trim(); }, 150);
+    }
+    return 'Il tuo account Groq non ha nessun modello Vision abilitato. Controlla i permessi nella console di Groq.';
   }
 
   throw lastError || new Error('Nessun modello Vision compatibile disponibile su Groq.');
