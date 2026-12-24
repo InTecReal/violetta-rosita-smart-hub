@@ -177,12 +177,17 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
   }
 
   if (liveVisionModels.length === 0) {
-    const listPreview = allModels.length ? ` Modelli trovati: ${allModels.join(', ')}` : '';
+    const errMsg = lastError ? lastError.message : 'Nessun modello compatibile';
+    const listPreview = allModels.length
+      ? `Modelli attivi (${allModels.length}): ${allModels.join(', ')}`
+      : 'Nessun modello restituito da /models';
     const replyEl = document.getElementById('caption-reply');
-    if (replyEl && listPreview) {
-      setTimeout(() => { replyEl.textContent = listPreview.trim(); }, 150);
+    if (replyEl) {
+      setTimeout(() => {
+        replyEl.textContent = `${errMsg} | ${listPreview}`;
+      }, 600);
     }
-    return 'Il tuo account Groq non ha nessun modello Vision abilitato. Controlla i permessi nella console di Groq.';
+    return `Errore Vision: ${errMsg.slice(0, 80)}. Controlla i modelli su console groq.`;
   }
 
   throw lastError || new Error('Nessun modello Vision compatibile disponibile su Groq.');
