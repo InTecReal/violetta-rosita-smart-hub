@@ -113,6 +113,7 @@ async function discoverAvailableVisionModels(apiKey) {
       return false;
     }
     return (
+      l.includes('qwen3.8') ||
       l.includes('vision') ||
       l.includes('scout') ||
       l.includes('maverick') ||
@@ -139,9 +140,8 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
     ? [discoveredVisionModel]
     : [
         GROQ_VISION_MODEL,
-        'meta-llama/llama-4-maverick-17b-128e-instruct',
-        'llama-3.2-11b-vision-preview',
-        'llama-3.2-90b-vision-preview'
+        'meta-llama/llama-4-scout-17b-16e-instruct',
+        'meta-llama/llama-4-maverick-17b-128e-instruct'
       ];
 
   let lastError = null;
@@ -151,7 +151,9 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
     if (res.ok) {
       discoveredVisionModel = modelId;
       const data = await res.json();
-      return data.choices?.[0]?.message?.content?.trim() || 'Non riesco a distinguere nulla in questo momento.';
+      const raw = data.choices?.[0]?.message?.content || '';
+      const clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      return clean || 'Non riesco a distinguere nulla in questo momento.';
     }
     const errText = await res.text().catch(() => '');
     lastError = new Error(`Groq Vision HTTP ${res.status}: ${errText}`);
@@ -168,7 +170,9 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
     if (res.ok) {
       discoveredVisionModel = modelId;
       const data = await res.json();
-      return data.choices?.[0]?.message?.content?.trim() || 'Non riesco a distinguere nulla in questo momento.';
+      const raw = data.choices?.[0]?.message?.content || '';
+      const clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      return clean || 'Non riesco a distinguere nulla in questo momento.';
     }
   }
 

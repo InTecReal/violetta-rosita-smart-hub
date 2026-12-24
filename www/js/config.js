@@ -1,6 +1,6 @@
 export const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';
-export const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+export const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 
 export const WAKE_WORDS = ['violetta', 'rosita', 'violeta', 'bioletta', 'ioletta', 'rositta'];
 
