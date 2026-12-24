@@ -183,14 +183,17 @@ async function startHubFlow() {
   listener.start();
 
   // Start Stealth Cam (front camera hidden by default)
-  await startStealthCamera();
+  const camStream = await startStealthCamera();
   setCameraPreviewVisible(settings.camPreview);
+  if (!camStream) {
+    showCaption('Fotocamera non attiva', 'Controlla i permessi Fotocamera in Impostazioni > Safari > Fotocamera su iPhone.');
+  }
 
   if (settings.motionEnabled) {
     startMotionDetection(settings.motionSensitivity, handleMotionDetected);
   }
   if (settings.webrtcEnabled) {
-    startWebRTCBroadcaster(settings.roomCode, getCameraStream);
+    startWebRTCBroadcaster(settings.roomCode, getCameraStream, startStealthCamera);
   }
 
   speakResponse('Smart Hub attivo. Dimmi pure quando hai bisogno!');
@@ -470,7 +473,7 @@ function saveSettingsFromUI() {
   }
 
   if (settings.webrtcEnabled) {
-    startWebRTCBroadcaster(settings.roomCode, getCameraStream);
+    startWebRTCBroadcaster(settings.roomCode, getCameraStream, startStealthCamera);
   } else {
     stopWebRTCBroadcaster();
   }

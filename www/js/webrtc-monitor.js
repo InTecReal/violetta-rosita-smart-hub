@@ -1,22 +1,57 @@
 let hostPeer = null;
 let viewerPeer = null;
 let activeMediaCall = null;
+let activeDataConn = null;
 
 const PEER_PREFIX = 'vr-hub-';
+const PEER_CONFIG = {
+  debug: 0,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+  }
+};
 
-export function startWebRTCBroadcaster(roomCode, getStreamFn) {
+export function startWebRTCBroadcaster(roomCode, getStreamFn, ensureStreamFn) {
   stopWebRTCBroadcaster();
   if (!roomCode || typeof window.Peer === 'undefined') return null;
 
   const peerId = `${PEER_PREFIX}${sanitizeRoom(roomCode)}`;
-  hostPeer = new window.Peer(peerId, { debug: 0 });
+  hostPeer = new window.Peer(peerId, PEER_CONFIG);
 
+  // Preferred flow: Viewer opens a DataConnection, Hub calls Viewer with the real camera stream
+  hostPeer.on('connection', (conn) => {
+    conn.on('open', async () => {
+      let stream = getStreamFn?.();
+      if (!stream && typeof ensureStreamFn === 'function') {
+        stream = await ensureStreamFn();
+      }
+      if (!stream) {
+        conn.send({ type: 'error', message: 'Fotocamera iPhone non attiva o negata.' });
+        return;
+      }
+      conn.send({ type: 'calling' });
+      hostPeer.call(conn.peer, stream);
+    });
+  });
+
+  // Fallback if a client calls directly
   hostPeer.on('call', (call) => {
     const stream = getStreamFn?.();
     if (stream) {
       call.answer(stream);
     } else {
       call.close();
+    }
+  });
+
+  hostPeer.on('disconnected', () => {
+    try {
+      hostPeer?.reconnect();
+    } catch {
+      // Ignore
     }
   });
 
@@ -49,40 +84,64 @@ export function connectToMonitorRoom(roomCode, videoElement, onStatus) {
     return;
   }
 
-  onStatus?.('Connessione...');
-  viewerPeer = new window.Peer(undefined, { debug: 0 });
+  onStatus?.('Connessione al server...');
+  viewerPeer = new window.Peer(undefined, PEER_CONFIG);
 
-  viewerPeer.on('open', () => {
-    // Create a silent dummy canvas stream because PeerJS call() requires a MediaStream or empty stream
-    const dummyStream = createDummyStream();
-    const targetId = `${PEER_PREFIX}${sanitizeRoom(roomCode)}`;
-    const call = viewerPeer.call(targetId, dummyStream);
-    activeMediaCall = call;
-
-    if (!call) {
-      onStatus?.('Impossibile chiamare l\'Hub');
-      return;
+  const timeoutTimer = setTimeout(() => {
+    if (!activeMediaCall) {
+      onStatus?.('Timeout: Hub iPhone non raggiungibile');
     }
+  }, 15000);
 
-    call.on('stream', (remoteStream) => {
+  viewerPeer.on('call', (incomingCall) => {
+    activeMediaCall = incomingCall;
+    // Receive-only answer (no dummy canvas stream needed!)
+    incomingCall.answer();
+
+    incomingCall.on('stream', (remoteStream) => {
+      clearTimeout(timeoutTimer);
       if (videoElement) {
         videoElement.srcObject = remoteStream;
+        videoElement.muted = true; // Allow autoplay on desktop browsers
         videoElement.play().catch(() => {});
       }
       onStatus?.('Live connesso');
     });
 
-    call.on('close', () => {
+    incomingCall.on('close', () => {
       onStatus?.('Stream terminato');
     });
 
-    call.on('error', () => {
-      onStatus?.('Errore connessione');
+    incomingCall.on('error', () => {
+      clearTimeout(timeoutTimer);
+      onStatus?.('Errore stream WebRTC');
+    });
+  });
+
+  viewerPeer.on('open', () => {
+    onStatus?.('Ricerca Hub iPhone...');
+    const targetId = `${PEER_PREFIX}${sanitizeRoom(roomCode)}`;
+    const conn = viewerPeer.connect(targetId, { reliable: true });
+    activeDataConn = conn;
+
+    conn.on('data', (msg) => {
+      if (msg?.type === 'error') {
+        clearTimeout(timeoutTimer);
+        onStatus?.(msg.message || 'Errore Hub iPhone');
+      } else if (msg?.type === 'calling') {
+        onStatus?.('Ricezione video...');
+      }
+    });
+
+    conn.on('error', () => {
+      clearTimeout(timeoutTimer);
+      onStatus?.('Errore connessione dati');
     });
   });
 
   viewerPeer.on('error', (err) => {
-    onStatus?.(err?.type === 'peer-unavailable' ? 'Hub offline o codice errato' : 'Errore PeerJS');
+    clearTimeout(timeoutTimer);
+    onStatus?.(err?.type === 'peer-unavailable' ? 'Hub offline o codice errato' : `Errore PeerJS: ${err?.type || ''}`);
   });
 }
 
@@ -94,6 +153,14 @@ export function disconnectMonitorRoom() {
       // Ignore
     }
     activeMediaCall = null;
+  }
+  if (activeDataConn) {
+    try {
+      activeDataConn.close();
+    } catch {
+      // Ignore
+    }
+    activeDataConn = null;
   }
   if (viewerPeer) {
     try {
@@ -107,13 +174,4 @@ export function disconnectMonitorRoom() {
 
 function sanitizeRoom(code) {
   return String(code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-}
-
-function createDummyStream() {
-  const c = document.createElement('canvas');
-  c.width = 2;
-  c.height = 2;
-  const ctx = c.getContext('2d');
-  ctx.fillRect(0, 0, 2, 2);
-  return c.captureStream ? c.captureStream(1) : new MediaStream();
 }
