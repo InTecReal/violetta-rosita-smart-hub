@@ -160,6 +160,28 @@ async function startHubFlow() {
 
   document.getElementById('boot-overlay').hidden = true;
 
+  // Initialize and start WakeWordListener SYNCHRONOUSLY before any await
+  // so iOS 15.8.8 WebKit preserves the user-gesture token for webkitSpeechRecognition
+  listener = new WakeWordListener({
+    onWake: () => setOrbState('listening'),
+    onInterim: (txt) => showCaption(txt, ''),
+    onStatusChange: (label, active) => {
+      const textEl = document.getElementById('mic-status-text');
+      const badge = document.getElementById('mic-badge');
+      if (textEl) textEl.textContent = label;
+      if (badge) badge.classList.toggle('active-mic', Boolean(active));
+      if (label === 'Microfono negato') {
+        showCaption(
+          'Permesso microfono o Dettatura bloccato su iOS',
+          'Su iPhone vai in Impostazioni > Generali > Tastiera > Abilita Dettatura, e in Impostazioni > Safari > Microfono. Su iOS 15 le PWA da Home possono bloccare il riconoscimento vocale: prova da Safari o con l\'IPA TrollStore.'
+        );
+      }
+    },
+    onCommand: handleVoiceCommand
+  });
+
+  listener.start();
+
   // Start Stealth Cam (front camera hidden by default)
   await startStealthCamera();
   setCameraPreviewVisible(settings.camPreview);
@@ -171,20 +193,6 @@ async function startHubFlow() {
     startWebRTCBroadcaster(settings.roomCode, getCameraStream);
   }
 
-  // Start Wake Word Speech Recognition
-  listener = new WakeWordListener({
-    onWake: () => setOrbState('listening'),
-    onInterim: (txt) => showCaption(txt, ''),
-    onStatusChange: (label, active) => {
-      const textEl = document.getElementById('mic-status-text');
-      const badge = document.getElementById('mic-badge');
-      if (textEl) textEl.textContent = label;
-      if (badge) badge.classList.toggle('active-mic', Boolean(active));
-    },
-    onCommand: handleVoiceCommand
-  });
-
-  listener.start();
   speakResponse('Smart Hub attivo. Dimmi pure quando hai bisogno!');
 }
 
