@@ -10,6 +10,7 @@
     "limitsNavigationsToAppBoundDomains": false
   },
   "server": {
+    "url": "https://intecreal.github.io/violetta-rosita-smart-hub/",
     "allowNavigation": [
       "api.groq.com",
       "api.open-meteo.com",

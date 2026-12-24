@@ -1,11 +1,15 @@
 import { WAKE_WORDS } from './config.js';
 
+const GROQ_WHISPER_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
+const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo';
+
 export class WakeWordListener {
-  constructor({ onWake, onCommand, onStatusChange, onInterim }) {
+  constructor({ onWake, onCommand, onStatusChange, onInterim, getApiKey }) {
     this.onWake = onWake;
     this.onCommand = onCommand;
     this.onStatusChange = onStatusChange;
     this.onInterim = onInterim;
+    this.getApiKey = getApiKey;
 
     this.recognition = null;
     this.enabled = false;
@@ -13,10 +17,27 @@ export class WakeWordListener {
     this.forceActive = false;
     this.followUpUntil = 0;
     this.restartTimer = null;
+
+    // Whisper VAD fallback state (for iOS 15.8.8 PWA & Capacitor WKWebView)
+    this.useWhisperFallback = false;
+    this.micStream = null;
+    this.audioCtx = null;
+    this.analyser = null;
+    this.vadTimer = null;
+    this.recorder = null;
+    this.chunks = [];
+    this.isRecording = false;
+    this.speechStartAt = 0;
+    this.lastVoiceAt = 0;
+    this.isTranscribing = false;
   }
 
   isSupported() {
-    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+    return Boolean(
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition ||
+      navigator.mediaDevices?.getUserMedia
+    );
   }
 
   start() {
@@ -26,7 +47,13 @@ export class WakeWordListener {
     }
     this.enabled = true;
     this.pausedForTTS = false;
-    this._launch();
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec || this.useWhisperFallback) {
+      this._startWhisperVAD();
+    } else {
+      this._launchWebSpeech();
+    }
     return true;
   }
 
@@ -38,6 +65,7 @@ export class WakeWordListener {
     } catch {
       // Ignore
     }
+    this._stopWhisperVAD();
     this.onStatusChange?.('In pausa', false);
   }
 
@@ -49,12 +77,22 @@ export class WakeWordListener {
     } catch {
       // Ignore
     }
+    if (this.isRecording && this.recorder?.state === 'recording') {
+      try {
+        this.recorder.stop();
+      } catch {
+        // Ignore
+      }
+    }
     this.onStatusChange?.('Parlando...', false);
   }
 
   resumeAfterTTS() {
     this.pausedForTTS = false;
-    if (this.enabled) {
+    if (!this.enabled) return;
+    if (this.useWhisperFallback) {
+      this.onStatusChange?.('In ascolto (AI)', true);
+    } else {
       this._scheduleRestart(350);
     }
   }
@@ -63,6 +101,16 @@ export class WakeWordListener {
     this.forceActive = true;
     this.followUpUntil = Date.now() + 10000;
     this.onWake?.();
+
+    if (this.useWhisperFallback) {
+      if (!this.micStream) {
+        this._startWhisperVAD();
+      } else if (!this.isRecording && !this.pausedForTTS) {
+        this._beginClipRecording();
+      }
+      return;
+    }
+
     if (!this.enabled) {
       this.start();
     } else if (!this.pausedForTTS) {
@@ -79,15 +127,18 @@ export class WakeWordListener {
     this.followUpUntil = Date.now() + ms;
   }
 
-  _launch() {
+  _launchWebSpeech() {
     if (!this.enabled || this.pausedForTTS) return;
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    if (!SpeechRec) {
+      this._startWhisperVAD();
+      return;
+    }
 
     const rec = new SpeechRec();
     rec.lang = 'it-IT';
     rec.interimResults = true;
-    rec.continuous = false; // Most reliable mode on iOS 15.8.8 Safari
+    rec.continuous = false;
     rec.maxAlternatives = 1;
 
     rec.onstart = () => {
@@ -119,32 +170,25 @@ export class WakeWordListener {
       }
 
       if (finalTranscript.trim()) {
-        const cleanFinal = finalTranscript.trim();
-        const wakeRegex = new RegExp(`\\b(${WAKE_WORDS.join('|')})\\b[,:.!?\\s]*`, 'gi');
-        const hasWake = WAKE_WORDS.some((w) => cleanFinal.toLowerCase().includes(w));
-
-        if (hasWake || inFollowUp) {
-          this.forceActive = false;
-          this.followUpUntil = 0;
-          const command = cleanFinal.replace(wakeRegex, '').trim();
-          this.onCommand?.(command, cleanFinal);
-        }
+        this._processTranscript(finalTranscript.trim());
       }
     };
 
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        this.enabled = false;
-        this.onStatusChange?.('Microfono negato', false);
+        // Automatically switch to MediaRecorder + Groq Whisper VAD on iOS 15 PWA / WKWebView
+        console.warn('webkitSpeechRecognition bloccato, attivo Whisper VAD fallback...');
+        this.useWhisperFallback = true;
+        this._startWhisperVAD();
         return;
       }
-      if (this.enabled && !this.pausedForTTS) {
+      if (this.enabled && !this.pausedForTTS && !this.useWhisperFallback) {
         this._scheduleRestart(600);
       }
     };
 
     rec.onend = () => {
-      if (this.enabled && !this.pausedForTTS) {
+      if (this.enabled && !this.pausedForTTS && !this.useWhisperFallback) {
         this._scheduleRestart(280);
       }
     };
@@ -157,11 +201,186 @@ export class WakeWordListener {
     }
   }
 
+  _processTranscript(cleanFinal) {
+    const wakeRegex = new RegExp(`\\b(${WAKE_WORDS.join('|')})\\b[,:.!?\\s]*`, 'gi');
+    const hasWake = WAKE_WORDS.some((w) => cleanFinal.toLowerCase().includes(w));
+    const inFollowUp = this.forceActive || Date.now() < this.followUpUntil;
+
+    if (hasWake || inFollowUp) {
+      this.forceActive = false;
+      this.followUpUntil = 0;
+      const command = cleanFinal.replace(wakeRegex, '').trim();
+      this.onCommand?.(command, cleanFinal);
+    }
+  }
+
+  async _startWhisperVAD() {
+    this.useWhisperFallback = true;
+    if (this.micStream) {
+      this.onStatusChange?.('In ascolto (AI)', true);
+      return;
+    }
+
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.audioCtx = new AudioCtx();
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume();
+      }
+
+      const source = this.audioCtx.createMediaStreamSource(this.micStream);
+      this.analyser = this.audioCtx.createAnalyser();
+      this.analyser.fftSize = 512;
+      source.connect(this.analyser);
+
+      const data = new Uint8Array(this.analyser.fftSize);
+      this.onStatusChange?.('In ascolto (AI)', true);
+
+      clearInterval(this.vadTimer);
+      this.vadTimer = setInterval(() => {
+        if (!this.enabled || this.pausedForTTS || this.isTranscribing) return;
+        this.analyser.getByteTimeDomainData(data);
+
+        let sumSq = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.sqrt(sumSq / data.length);
+        const now = Date.now();
+
+        if (rms > 0.025) {
+          this.lastVoiceAt = now;
+          if (!this.isRecording) {
+            this._beginClipRecording();
+          }
+        } else if (this.isRecording) {
+          const silenceMs = now - this.lastVoiceAt;
+          const durationMs = now - this.speechStartAt;
+          if (silenceMs > 1100 || durationMs > 9000) {
+            this._finishClipRecording();
+          }
+        }
+      }, 90);
+    } catch (err) {
+      console.warn('getUserMedia audio negato:', err);
+      this.enabled = false;
+      this.onStatusChange?.('Microfono negato', false);
+    }
+  }
+
+  _beginClipRecording() {
+    if (!this.micStream || typeof MediaRecorder === 'undefined') return;
+    const mimeType = MediaRecorder.isTypeSupported('audio/mp4')
+      ? 'audio/mp4'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+
+    this.chunks = [];
+    this.isRecording = true;
+    this.speechStartAt = Date.now();
+    this.lastVoiceAt = Date.now();
+
+    try {
+      this.recorder = mimeType
+        ? new MediaRecorder(this.micStream, { mimeType })
+        : new MediaRecorder(this.micStream);
+    } catch {
+      this.isRecording = false;
+      return;
+    }
+
+    this.recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) this.chunks.push(e.data);
+    };
+
+    this.recorder.onstop = async () => {
+      this.isRecording = false;
+      const elapsed = Date.now() - this.speechStartAt;
+      if (elapsed < 450 || this.chunks.length === 0 || this.pausedForTTS) return;
+
+      const finalType = this.recorder?.mimeType || 'audio/mp4';
+      const blob = new Blob(this.chunks, { type: finalType });
+      await this._transcribeWithGroqWhisper(blob, finalType);
+    };
+
+    this.recorder.start();
+  }
+
+  _finishClipRecording() {
+    if (this.recorder && this.recorder.state === 'recording') {
+      try {
+        this.recorder.stop();
+      } catch {
+        this.isRecording = false;
+      }
+    }
+  }
+
+  async _transcribeWithGroqWhisper(blob, mimeType) {
+    const apiKey = this.getApiKey?.();
+    if (!apiKey) return;
+
+    this.isTranscribing = true;
+    try {
+      const ext = mimeType.includes('mp4') ? 'm4a' : 'webm';
+      const formData = new FormData();
+      formData.append('file', blob, `audio.${ext}`);
+      formData.append('model', GROQ_WHISPER_MODEL);
+      formData.append('language', 'it');
+
+      const res = await fetch(GROQ_WHISPER_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: formData
+      });
+      if (!res.ok) return;
+
+      const data = await res.json();
+      const text = (data.text || '').trim();
+      if (text) {
+        this._processTranscript(text);
+      }
+    } catch (err) {
+      console.warn('Whisper transcription error:', err);
+    } finally {
+      this.isTranscribing = false;
+    }
+  }
+
+  _stopWhisperVAD() {
+    clearInterval(this.vadTimer);
+    if (this.recorder && this.recorder.state === 'recording') {
+      try {
+        this.recorder.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    this.micStream?.getTracks().forEach((t) => t.stop());
+    this.micStream = null;
+    try {
+      this.audioCtx?.close();
+    } catch {
+      // Ignore
+    }
+    this.audioCtx = null;
+  }
+
   _scheduleRestart(delayMs) {
     clearTimeout(this.restartTimer);
     this.restartTimer = setTimeout(() => {
-      if (this.enabled && !this.pausedForTTS) {
-        this._launch();
+      if (this.enabled && !this.pausedForTTS && !this.useWhisperFallback) {
+        this._launchWebSpeech();
       }
     }, delayMs);
   }

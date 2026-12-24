@@ -165,6 +165,7 @@ async function startHubFlow() {
   listener = new WakeWordListener({
     onWake: () => setOrbState('listening'),
     onInterim: (txt) => showCaption(txt, ''),
+    getApiKey: () => settings.groqApiKey,
     onStatusChange: (label, active) => {
       const textEl = document.getElementById('mic-status-text');
       const badge = document.getElementById('mic-badge');

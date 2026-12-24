@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vr-smarthub-v3';
+const CACHE_NAME = 'vr-smarthub-v4';
 const SHELL_ASSETS = [
   './',
   './index.html',
