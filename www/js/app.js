@@ -314,7 +314,8 @@ async function handleVoiceCommand(command, fullTranscript) {
     }
   } catch (err) {
     console.error(err);
-    speakResponse('Si è verificato un problema di connessione con Groq.', fullTranscript);
+    const shortErr = String(err?.message || 'errore sconosciuto').slice(0, 90);
+    speakResponse(`Errore Groq: ${shortErr}`, fullTranscript);
     showCaption(fullTranscript, `Errore: ${err.message}`);
   }
 }

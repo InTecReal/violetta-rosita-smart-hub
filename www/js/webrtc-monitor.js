@@ -100,6 +100,16 @@ export function connectToMonitorRoom(roomCode, videoElement, onStatus) {
     // Receive-only answer (no dummy canvas stream needed!)
     incomingCall.answer();
 
+    // Force ultra-low-latency playout on PC browser (eliminates 3-4s jitter buffer delay)
+    try {
+      incomingCall.peerConnection?.getReceivers?.().forEach((r) => {
+        if ('playoutDelayHint' in r) r.playoutDelayHint = 0;
+        if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0;
+      });
+    } catch {
+      // Ignore
+    }
+
     incomingCall.on('stream', (remoteStream) => {
       clearTimeout(timeoutTimer);
       if (videoElement) {
@@ -208,8 +218,8 @@ function tuneVideoCall(call) {
         if (!params.encodings || !params.encodings.length) {
           params.encodings = [{}];
         }
-        params.encodings[0].maxBitrate = 700000;
-        params.encodings[0].maxFramerate = 24;
+        params.encodings[0].maxBitrate = 420000;
+        params.encodings[0].maxFramerate = 20;
         sender.setParameters(params).catch(() => {});
       }
     });

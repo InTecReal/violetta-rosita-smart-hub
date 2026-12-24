@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vr-smarthub-v9';
+const CACHE_NAME = 'vr-smarthub-v10';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -39,9 +39,9 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Network-First strategy: always get latest updates immediately, fall back to cache offline
 self.addEventListener('fetch', (event) => {
   const url = event.request.url;
-  // Never cache external APIs, WebRTC signaling, or webhooks
   if (
     event.request.method !== 'GET' ||
     url.includes('api.groq.com') ||
@@ -54,17 +54,14 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      return (
-        cached ||
-        fetch(event.request).then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          }
-          return response;
-        }).catch(() => cached)
-      );
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
