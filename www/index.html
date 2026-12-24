@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Violetta & Rosita" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Violetta &amp; Rosita Smart Hub</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+
+  <!-- PeerJS per WebRTC Streaming & Modalità Monitor -->
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js" defer></script>
+</head>
+<body data-theme="violetta">
+  <!-- Overlay Software Luminosità (Notte Soft / Comandi Vocali) -->
+  <div id="brightness-overlay" aria-hidden="true"></div>
+
+  <!-- Fotocamera Frontale Nascosta (Stealth Cam) -->
+  <video id="stealth-video" autoplay playsinline muted></video>
+  <canvas id="vision-canvas" hidden></canvas>
+  <canvas id="motion-canvas" width="64" height="48" hidden></canvas>
+
+  <!-- HUB PRINCIPALE (SMART DISPLAY) -->
+  <main id="hub-view" class="app-shell">
+    <header class="top-bar">
+      <div class="status-group">
+        <span id="mic-badge" class="pill pill-status" title="Stato Microfono">
+          <span class="dot"></span>
+          <span id="mic-status-text">Standby</span>
+        </span>
+        <span id="cam-badge" class="pill pill-cam" hidden>
+          <span class="dot-rec"></span> CAM
+        </span>
+        <span id="motion-badge" class="pill pill-motion" hidden>Movimento</span>
+        <span id="timer-badge" class="pill pill-timer" hidden>
+          <span id="timer-text">00:00</span>
+        </span>
+      </div>
+
+      <div class="controls-group">
+        <div class="theme-switcher" role="group" aria-label="Selettore Tema">
+          <button class="theme-btn active" data-theme-target="violetta" title="Violetta & Rosa">V&amp;R</button>
+          <button class="theme-btn" data-theme-target="blu" title="Blu Elettrico">Blu</button>
+          <button class="theme-btn" data-theme-target="notte" title="Notte Soft">Notte</button>
+        </div>
+        <button id="btn-open-monitor" class="icon-btn" title="Modalità Monitor" aria-label="Modalità Monitor">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="4" width="20" height="14" rx="2" />
+            <path d="M8 21h8M12 18v3" />
+          </svg>
+        </button>
+        <button id="btn-open-settings" class="icon-btn" title="Impostazioni" aria-label="Impostazioni">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Orologio & Data Sempre Visibili -->
+    <section class="clock-section">
+      <div id="clock-time" class="clock-time">00:00</div>
+      <div class="clock-sub">
+        <span id="clock-date" class="clock-date">Caricamento data...</span>
+        <span id="weather-badge" class="weather-badge" hidden>--°C</span>
+      </div>
+    </section>
+
+    <!-- Sfera / Onda Luminosa Assistente -->
+    <section class="orb-section">
+      <button id="orb-trigger" class="orb-container state-idle" aria-label="Tocca per parlare con Violetta o Rosita">
+        <div class="orb-halo"></div>
+        <div class="orb-ring orb-ring-1"></div>
+        <div class="orb-ring orb-ring-2"></div>
+        <div class="orb-core">
+          <div class="orb-wave-bars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </button>
+      <p id="assistant-hint" class="assistant-hint">Di' "Violetta" o "Rosita" oppure tocca la sfera</p>
+    </section>
+
+    <!-- Sottotitoli / Risposta Live -->
+    <section class="caption-section">
+      <div id="caption-box" class="caption-box" hidden>
+        <p id="caption-user" class="caption-user"></p>
+        <p id="caption-reply" class="caption-reply"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODALITÀ MONITOR (VIDEOSORVEGLIANZA REMOTA) -->
+  <section id="monitor-view" class="monitor-shell" hidden>
+    <header class="monitor-header">
+      <button id="btn-exit-monitor" class="pill-btn">← Torna all'Hub</button>
+      <h2>Monitor Videosorveglianza</h2>
+      <span id="monitor-conn-status" class="pill">Disconnesso</span>
+    </header>
+    <div class="monitor-stage">
+      <video id="monitor-remote-video" autoplay playsinline controls></video>
+      <div id="monitor-placeholder" class="monitor-placeholder">
+        <p>Inserisci il Codice Stanza dell'iPhone 6s per guardare lo streaming live.</p>
+        <div class="monitor-form">
+          <input id="monitor-room-input" type="text" placeholder="Codice Stanza (es. casa-123)" autocomplete="off" />
+          <button id="btn-connect-monitor" class="primary-btn">Connetti Live</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OVERLAY AVVIO / SBLOCCO AUDIO & MICROFONO iOS -->
+  <div id="boot-overlay" class="modal-backdrop">
+    <div class="boot-card">
+      <div class="boot-orb-mini"></div>
+      <h1>Violetta &amp; Rosita</h1>
+      <p>Smart Hub per iPhone 6s</p>
+      <p class="boot-note">Tocca per attivare microfono, sintesi vocale e fotocamera di sorveglianza.</p>
+      <button id="btn-start-hub" class="primary-btn large-btn">Avvia Smart Hub</button>
+      <button id="btn-start-monitor-direct" class="ghost-btn">Apri solo Modalità Monitor</button>
+    </div>
+  </div>
+
+  <!-- MODALE PIN NUMERICO A 4 CIFRE -->
+  <div id="pin-modal" class="modal-backdrop" hidden>
+    <div class="pin-card">
+      <h2 id="pin-title">Inserisci PIN</h2>
+      <p id="pin-subtitle" class="pin-subtitle">Protezione Impostazioni (4 cifre)</p>
+      <div id="pin-dots" class="pin-dots">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <p id="pin-error" class="pin-error" hidden>PIN errato, riprova.</p>
+      <div class="pin-keypad">
+        <button class="pin-key" data-key="1">1</button>
+        <button class="pin-key" data-key="2">2</button>
+        <button class="pin-key" data-key="3">3</button>
+        <button class="pin-key" data-key="4">4</button>
+        <button class="pin-key" data-key="5">5</button>
+        <button class="pin-key" data-key="6">6</button>
+        <button class="pin-key" data-key="7">7</button>
+        <button class="pin-key" data-key="8">8</button>
+        <button class="pin-key" data-key="9">9</button>
+        <button class="pin-key pin-action" data-key="cancel">Annulla</button>
+        <button class="pin-key" data-key="0">0</button>
+        <button class="pin-key pin-action" data-key="back">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANNELLO IMPOSTAZIONI -->
+  <div id="settings-modal" class="modal-backdrop" hidden>
+    <div class="settings-card">
+      <header class="settings-header">
+        <h2>Impostazioni Hub</h2>
+        <button id="btn-close-settings" class="icon-btn" aria-label="Chiudi">✕</button>
+      </header>
+      <div class="settings-body">
+        <div class="setting-group">
+          <h3>Intelligenza Artificiale (Groq)</h3>
+          <label for="cfg-groq-key">Groq API Key</label>
+          <div class="input-row">
+            <input id="cfg-groq-key" type="password" placeholder="gsk_..." autocomplete="off" />
+            <button id="btn-toggle-key" type="button" class="small-btn">Mostra</button>
+          </div>
+          <small>Salvata solo in localStorage sul dispositivo. Modelli: gpt-oss-120b &amp; llama-4-scout Vision.</small>
+        </div>
+
+        <div class="setting-group">
+          <h3>Voce Italiana (TTS)</h3>
+          <label for="cfg-voice">Seleziona Voce iOS</label>
+          <div class="input-row">
+            <select id="cfg-voice"></select>
+            <button id="btn-preview-voice" type="button" class="small-btn">Ascolta anteprima</button>
+          </div>
+          <label for="cfg-volume">Volume Audio Interno: <span id="val-volume">100%</span></label>
+          <input id="cfg-volume" type="range" min="0" max="100" value="100" />
+          <label for="cfg-brightness">Luminosità Schermo (Overlay): <span id="val-brightness">100%</span></label>
+          <input id="cfg-brightness" type="range" min="20" max="100" value="100" />
+        </div>
+
+        <div class="setting-group">
+          <h3>Meteo Locale (Open-Meteo)</h3>
+          <label for="cfg-city">Città (lascia vuoto per GPS automatico)</label>
+          <input id="cfg-city" type="text" placeholder="Es. Milano, Roma, Napoli..." />
+        </div>
+
+        <div class="setting-group">
+          <h3>Stealth Cam &amp; Rilevamento Movimento</h3>
+          <label class="toggle-row">
+            <span>Mostra anteprima fotocamera (posizionamento)</span>
+            <input id="cfg-cam-preview" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Rilevamento movimento in background</span>
+            <input id="cfg-motion-enabled" type="checkbox" />
+          </label>
+          <label for="cfg-motion-sens">Sensibilità Movimento: <span id="val-motion-sens">60%</span></label>
+          <input id="cfg-motion-sens" type="range" min="10" max="95" value="60" />
+        </div>
+
+        <div class="setting-group">
+          <h3>Videosorveglianza Wireless (WebRTC)</h3>
+          <label for="cfg-room-code">Codice Stanza Protetto</label>
+          <div class="input-row">
+            <input id="cfg-room-code" type="text" placeholder="es. casa-violetta-01" />
+            <button id="btn-copy-room" type="button" class="small-btn">Copia ID</button>
+          </div>
+          <label class="toggle-row">
+            <span>Trasmetti stream WebRTC in background</span>
+            <input id="cfg-webrtc-enabled" type="checkbox" checked />
+          </label>
+        </div>
+
+        <div class="setting-group">
+          <h3>Ponte Amazon Alexa (Webhook / Skill)</h3>
+          <label for="cfg-alexa-webhook">URL Webhook (Voice Monkey / IFTTT)</label>
+          <div class="input-row">
+            <input id="cfg-alexa-webhook" type="url" placeholder="https://api-v2.voicemonkey.io/trigger?..." />
+            <button id="btn-test-alexa" type="button" class="small-btn">Testa</button>
+          </div>
+          <label class="toggle-row">
+            <span>Invia notifica Alexa su rilevamento movimento</span>
+            <input id="cfg-alexa-motion" type="checkbox" />
+          </label>
+        </div>
+
+        <div class="setting-group">
+          <h3>Sicurezza</h3>
+          <button id="btn-change-pin" type="button" class="ghost-btn">Cambia PIN a 4 cifre</button>
+        </div>
+      </div>
+      <footer class="settings-footer">
+        <button id="btn-save-settings" class="primary-btn">Salva e Applica</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Moduli JS ES6+ -->
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

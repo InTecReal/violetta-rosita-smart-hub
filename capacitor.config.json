@@ -1,0 +1,21 @@
+{
+  "appId": "com.violettarosita.smarthub",
+  "appName": "Violetta & Rosita",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false,
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "server": {
+    "allowNavigation": [
+      "api.groq.com",
+      "api.open-meteo.com",
+      "geocoding-api.open-meteo.com",
+      "*.peerjs.com",
+      "*"
+    ]
+  }
+}
