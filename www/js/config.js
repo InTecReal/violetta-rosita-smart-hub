@@ -2,7 +2,7 @@ export const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';
 export const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
 
-export const WAKE_WORDS = ['violetta', 'rosita', 'violeta'];
+export const WAKE_WORDS = ['violetta', 'rosita', 'violeta', 'bioletta', 'ioletta', 'rositta'];
 
 export const APP_URL_SCHEMES = {
   netflix: { url: 'nflx://', label: 'Netflix' },

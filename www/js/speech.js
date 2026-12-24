@@ -29,6 +29,7 @@ export class WakeWordListener {
     this.isRecording = false;
     this.speechStartAt = 0;
     this.lastVoiceAt = 0;
+    this.voicedFrames = 0;
     this.isTranscribing = false;
   }
 
@@ -176,7 +177,6 @@ export class WakeWordListener {
 
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        // Automatically switch to MediaRecorder + Groq Whisper VAD on iOS 15 PWA / WKWebView
         console.warn('webkitSpeechRecognition bloccato, attivo Whisper VAD fallback...');
         this.useWhisperFallback = true;
         this._startWhisperVAD();
@@ -257,19 +257,21 @@ export class WakeWordListener {
         const rms = Math.sqrt(sumSq / data.length);
         const now = Date.now();
 
-        if (rms > 0.025) {
+        // Lower threshold (0.016) catches the first syllable of "Violetta"
+        if (rms > 0.016) {
           this.lastVoiceAt = now;
+          this.voicedFrames++;
           if (!this.isRecording) {
             this._beginClipRecording();
           }
         } else if (this.isRecording) {
           const silenceMs = now - this.lastVoiceAt;
           const durationMs = now - this.speechStartAt;
-          if (silenceMs > 1100 || durationMs > 9000) {
+          if (silenceMs > 1050 || durationMs > 9500) {
             this._finishClipRecording();
           }
         }
-      }, 90);
+      }, 80);
     } catch (err) {
       console.warn('getUserMedia audio negato:', err);
       this.enabled = false;
@@ -289,6 +291,7 @@ export class WakeWordListener {
     this.isRecording = true;
     this.speechStartAt = Date.now();
     this.lastVoiceAt = Date.now();
+    this.voicedFrames = 1;
 
     try {
       this.recorder = mimeType
@@ -306,10 +309,18 @@ export class WakeWordListener {
     this.recorder.onstop = async () => {
       this.isRecording = false;
       const elapsed = Date.now() - this.speechStartAt;
-      if (elapsed < 450 || this.chunks.length === 0 || this.pausedForTTS) return;
+      const frames = this.voicedFrames;
+      this.voicedFrames = 0;
+
+      // Ignore short percussive noises like table taps (< 500ms or < 4 voiced frames)
+      if (elapsed < 500 || frames < 4 || this.chunks.length === 0 || this.pausedForTTS) {
+        return;
+      }
 
       const finalType = this.recorder?.mimeType || 'audio/mp4';
       const blob = new Blob(this.chunks, { type: finalType });
+      if (blob.size < 3500) return;
+
       await this._transcribeWithGroqWhisper(blob, finalType);
     };
 
@@ -337,6 +348,8 @@ export class WakeWordListener {
       formData.append('file', blob, `audio.${ext}`);
       formData.append('model', GROQ_WHISPER_MODEL);
       formData.append('language', 'it');
+      formData.append('response_format', 'verbose_json');
+      formData.append('prompt', 'Violetta, Rosita, ciao Violetta, ciao Rosita, che tempo fa, che ore sono, cosa vedi, apri Netflix.');
 
       const res = await fetch(GROQ_WHISPER_URL, {
         method: 'POST',
@@ -346,6 +359,16 @@ export class WakeWordListener {
       if (!res.ok) return;
 
       const data = await res.json();
+      const segs = data.segments || [];
+      // Filter out Whisper hallucinations on non-speech / table taps
+      if (segs.length > 0) {
+        const avgNoSpeech = segs.reduce((acc, s) => acc + (s.no_speech_prob ?? 0), 0) / segs.length;
+        const avgLogProb = segs.reduce((acc, s) => acc + (s.avg_logprob ?? 0), 0) / segs.length;
+        if (avgNoSpeech > 0.6 || avgLogProb < -1.1) {
+          return;
+        }
+      }
+
       const text = (data.text || '').trim();
       if (text) {
         this._processTranscript(text);
