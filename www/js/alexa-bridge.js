@@ -64,10 +64,14 @@ export async function triggerAlexaSmartCommand(commandText, settings) {
   const lower = String(commandText || '').toLowerCase();
   const devices = parseAlexaDevices(settings?.alexaDevicesText);
 
-  // Match custom named Alexa Routine/Device (e.g. "accendi luce sala" -> "luce sala")
+  // Match custom named Alexa Routine/Device (e.g. "accendi luce" -> "accendi-luce-6ybzp" or full URL)
   const matched = devices.find((d) => lower.includes(d.name) || d.name.split(/\s+/).every((w) => w.length > 2 && lower.includes(w)));
   if (matched) {
-    return triggerAlexaWebhook(matched.url, 'device_command', commandText);
+    let targetUrl = matched.url;
+    if (!targetUrl.startsWith('http') && settings?.voiceMonkeyToken?.trim()) {
+      targetUrl = `https://api-v3.voicemonkey.io/trigger?token=${encodeURIComponent(settings.voiceMonkeyToken.trim())}&device=${encodeURIComponent(targetUrl)}`;
+    }
+    return triggerAlexaWebhook(targetUrl, 'device_command', commandText);
   }
 
   // If user configured a Voice Monkey Token + Device ID, build trigger or announce automatically
