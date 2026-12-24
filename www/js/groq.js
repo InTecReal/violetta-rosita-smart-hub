@@ -5,8 +5,10 @@ import {
   SYSTEM_PROMPT_IT
 } from './config.js';
 
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const conversationHistory = [];
 const MAX_HISTORY = 8;
+let discoveredVisionModel = null;
 
 export async function askGroqChat(userText, apiKey) {
   if (!apiKey) {
@@ -48,7 +50,6 @@ export async function askGroqChat(userText, apiKey) {
 
   conversationHistory.push({ role: 'assistant', content: rawContent });
 
-  // Check if Groq returned a structured JSON action
   const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
   if (jsonMatch) {
     try {
@@ -69,6 +70,60 @@ export async function askGroqChat(userText, apiKey) {
   return { type: 'text', reply: rawContent };
 }
 
+async function callVisionWithModel(modelId, promptText, base64DataUrl, apiKey) {
+  return fetch(GROQ_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: modelId,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `${promptText || 'Descrivi brevemente cosa vedi davanti alla fotocamera.'} Rispondi subito in italiano parlato naturale (1-2 frasi brevi), senza markdown, asterischi o emoji. Se vedi dita alzate o oggetti contabili, rispondi con precisione al numero.`
+            },
+            {
+              type: 'image_url',
+              image_url: { url: base64DataUrl }
+            }
+          ]
+        }
+      ],
+      temperature: 0.45,
+      max_tokens: 160
+    })
+  });
+}
+
+async function discoverAvailableVisionModels(apiKey) {
+  const res = await fetch(GROQ_MODELS_URL, {
+    headers: { Authorization: `Bearer ${apiKey}` }
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  const ids = (data.data || []).map((m) => m.id).filter(Boolean);
+  return ids.filter((id) => {
+    const l = id.toLowerCase();
+    if (l.includes('guard') || l.includes('whisper') || l.includes('tts') || l.includes('orpheus')) {
+      return false;
+    }
+    return (
+      l.includes('vision') ||
+      l.includes('scout') ||
+      l.includes('maverick') ||
+      l.includes('llama-4') ||
+      l.includes('pixtral') ||
+      l.includes('vl') ||
+      l.includes('multimodal')
+    );
+  });
+}
+
 export async function askGroqVision(promptText, base64DataUrl, apiKey) {
   if (!apiKey) {
     return 'Inserisci la Groq API Key nelle impostazioni per usare la visione artificiale.';
@@ -77,43 +132,24 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
     return 'La fotocamera frontale non è ancora pronta.';
   }
 
-  const modelsToTry = [GROQ_VISION_MODEL, 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+  const candidates = discoveredVisionModel
+    ? [discoveredVisionModel]
+    : [
+        GROQ_VISION_MODEL,
+        'meta-llama/llama-4-maverick-17b-128e-instruct',
+        'llama-3.2-11b-vision-preview',
+        'llama-3.2-90b-vision-preview'
+      ];
+
   let lastError = null;
 
-  for (const modelId of modelsToTry) {
-    const res = await fetch(GROQ_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model: modelId,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: `${promptText || 'Descrivi brevemente cosa vedi davanti alla fotocamera.'} Rispondi subito in italiano parlato naturale (1-2 frasi brevi), senza markdown, asterischi o emoji. Se vedi dita alzate o oggetti contabili, rispondi con precisione al numero.`
-              },
-              {
-                type: 'image_url',
-                image_url: { url: base64DataUrl }
-              }
-            ]
-          }
-        ],
-        temperature: 0.45,
-        max_tokens: 160
-      })
-    });
-
+  for (const modelId of candidates) {
+    const res = await callVisionWithModel(modelId, promptText, base64DataUrl, apiKey);
     if (res.ok) {
+      discoveredVisionModel = modelId;
       const data = await res.json();
       return data.choices?.[0]?.message?.content?.trim() || 'Non riesco a distinguere nulla in questo momento.';
     }
-
     const errText = await res.text().catch(() => '');
     lastError = new Error(`Groq Vision HTTP ${res.status}: ${errText}`);
     if (res.status !== 404 && res.status !== 400 && res.status !== 503) {
@@ -121,5 +157,21 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
     }
   }
 
-  throw lastError || new Error('Groq Vision non disponibile');
+  // Dynamic discovery via /openai/v1/models
+  const liveVisionModels = await discoverAvailableVisionModels(apiKey);
+  for (const modelId of liveVisionModels) {
+    if (candidates.includes(modelId)) continue;
+    const res = await callVisionWithModel(modelId, promptText, base64DataUrl, apiKey);
+    if (res.ok) {
+      discoveredVisionModel = modelId;
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content?.trim() || 'Non riesco a distinguere nulla in questo momento.';
+    }
+  }
+
+  if (liveVisionModels.length === 0) {
+    return 'Il tuo account Groq non ha nessun modello Vision abilitato. Controlla i permessi dei modelli nella console di Groq.';
+  }
+
+  throw lastError || new Error('Nessun modello Vision compatibile disponibile su Groq.');
 }
