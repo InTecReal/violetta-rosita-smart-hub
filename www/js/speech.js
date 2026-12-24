@@ -267,12 +267,12 @@ export class WakeWordListener {
         } else if (this.isRecording) {
           const silenceMs = now - this.lastVoiceAt;
           const durationMs = now - this.speechStartAt;
-          // 650ms silence cut-off for fast, snappy response
-          if (silenceMs > 650 || durationMs > 9000) {
+          // 520ms silence cut-off for ultra-snappy response
+          if (silenceMs > 520 || durationMs > 9000) {
             this._finishClipRecording();
           }
         }
-      }, 75);
+      }, 65);
     } catch (err) {
       console.warn('getUserMedia audio negato:', err);
       this.enabled = false;

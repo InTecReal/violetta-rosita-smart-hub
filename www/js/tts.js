@@ -139,7 +139,7 @@ export function speak(text, settings, callbacks = {}) {
     const utt = new SpeechSynthesisUtterance(chunks[idx]);
     utt.lang = 'it-IT';
     utt.volume = Math.max(0, Math.min(1, (settings?.volume ?? 100) / 100));
-    utt.rate = 1.03;
+    utt.rate = 1.08;
     utt.pitch = 1.02;
     if (chosenVoice) utt.voice = chosenVoice;
 
@@ -157,6 +157,5 @@ export function speak(text, settings, callbacks = {}) {
     window.speechSynthesis.speak(utt);
   };
 
-  // Small 40ms delay after cancel() avoids iOS 15 dropping the first utterance
-  setTimeout(speakNext, 40);
+  setTimeout(speakNext, 20);
 }

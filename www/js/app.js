@@ -31,16 +31,36 @@ let captionTimer = null;
 // Expose Alexa.RTCSessionController adapter for custom Skill integrations
 window.alexaRTCAdapter = new AlexaRTCSessionAdapter(getCameraStream);
 
+const isNativeIPA = Boolean(window.Capacitor?.isNativePlatform?.());
+
 document.addEventListener('DOMContentLoaded', () => {
   registerServiceWorker();
   applyTheme(settings.theme);
   applyBrightness(settings.brightness);
   startClock();
   fetchLocalWeather(settings.weatherCity);
+  updateCamBadge();
 
   initTTS((voices) => populateVoiceSelect(voices));
   bindUIEvents();
+
+  // If opened from Capacitor IPA: keep only Smart Hub mode and auto-start if PIN already exists
+  if (isNativeIPA) {
+    const monDirect = document.getElementById('btn-start-monitor-direct');
+    if (monDirect) monDirect.hidden = true;
+    document.body.addEventListener('touchstart', unlockAudioContext, { once: true, passive: true });
+    if (settings.pin) {
+      startHubFlow();
+    }
+  }
 });
+
+function updateCamBadge() {
+  const codeEl = document.getElementById('cam-code-label');
+  if (codeEl && settings.roomCode) {
+    codeEl.textContent = settings.roomCode;
+  }
+}
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
@@ -142,6 +162,7 @@ function bindUIEvents() {
     if (newPin) {
       settings.pin = newPin;
       saveSettings(settings);
+  updateCamBadge();
       alert('PIN aggiornato con successo.');
     }
   });
@@ -156,6 +177,7 @@ async function startHubFlow() {
     if (!createdPin) return;
     settings.pin = createdPin;
     saveSettings(settings);
+  updateCamBadge();
   }
 
   document.getElementById('boot-overlay').hidden = true;
@@ -214,8 +236,8 @@ async function handleVoiceCommand(command, fullTranscript) {
   const lower = command.toLowerCase();
 
   try {
-    // 1. Vision AI ("cosa vedi", "controlla la stanza", etc.)
-    if (/(cosa vedi|che vedi|controlla la stanza|guarda|chi c'è|chi è davanti)/i.test(lower)) {
+    // 1. Vision AI ("cosa vedi", "quante sono", "che cos'è", "guarda", etc.)
+    if (/(cosa vedi|che vedi|controlla la stanza|guarda|chi c'è|chi è davanti|quante sono|quanti sono|quanto sono|che cos'[èe]|cosa ho|cosa tengo|che colore|leggi quest|riconosci|dita|in mano|quest[oaie]\b)/i.test(lower)) {
       const frame = captureFrameBase64();
       const visionReply = await askGroqVision(command, frame, settings.groqApiKey);
       speakResponse(visionReply, fullTranscript);
@@ -245,12 +267,14 @@ async function handleVoiceCommand(command, fullTranscript) {
     if (/(abbassa|riduci).*volume/i.test(lower)) {
       settings.volume = Math.max(10, settings.volume - 25);
       saveSettings(settings);
+  updateCamBadge();
       speakResponse(`Volume al ${settings.volume} percento.`, fullTranscript);
       return;
     }
     if (/(alza|aumenta).*volume/i.test(lower)) {
       settings.volume = Math.min(100, settings.volume + 25);
       saveSettings(settings);
+  updateCamBadge();
       speakResponse(`Volume al ${settings.volume} percento.`, fullTranscript);
       return;
     }
@@ -333,11 +357,13 @@ async function executeStructuredAction({ action, param, reply }, userText) {
     case 'volume_down':
       settings.volume = Math.max(10, settings.volume - 25);
       saveSettings(settings);
+  updateCamBadge();
       speakResponse(reply || 'Volume abbassato.', userText);
       break;
     case 'volume_up':
       settings.volume = Math.min(100, settings.volume + 25);
       saveSettings(settings);
+  updateCamBadge();
       speakResponse(reply || 'Volume alzato.', userText);
       break;
     case 'alexa_webhook': {
@@ -411,6 +437,7 @@ async function openSettingsWithPin() {
     if (!created) return;
     settings.pin = created;
     saveSettings(settings);
+  updateCamBadge();
   }
 
   populateSettingsForm();
@@ -470,6 +497,7 @@ function saveSettingsFromUI() {
   settings.alexaOnMotion = document.getElementById('cfg-alexa-motion').checked;
 
   saveSettings(settings);
+  updateCamBadge();
 
   applyBrightness(settings.brightness);
   setCameraPreviewVisible(settings.camPreview);

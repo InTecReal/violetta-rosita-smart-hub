@@ -33,8 +33,8 @@ export async function askGroqChat(userText, apiKey) {
         { role: 'system', content: SYSTEM_PROMPT_IT },
         ...conversationHistory
       ],
-      temperature: 0.6,
-      max_tokens: 180
+      temperature: 0.55,
+      max_tokens: 140
     })
   });
 
@@ -91,7 +91,7 @@ export async function askGroqVision(promptText, base64DataUrl, apiKey) {
           content: [
             {
               type: 'text',
-              text: `${promptText || 'Descrivi cosa vedi davanti alla fotocamera.'} Rispondi in italiano parlato naturale, breve (massimo 2-3 frasi), senza markdown, asterischi o emoji.`
+              text: `${promptText || 'Descrivi brevemente cosa vedi davanti alla fotocamera.'} Rispondi subito in italiano parlato naturale (1-2 frasi brevi), senza markdown, asterischi o emoji. Se vedi dita alzate o oggetti contabili, rispondi con precisione al numero.`
             },
             {
               type: 'image_url',

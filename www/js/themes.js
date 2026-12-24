@@ -39,7 +39,13 @@ export function applyBrightness(percent, settings = null) {
 
 export function setOrbState(state) {
   const orb = document.getElementById('orb-trigger');
-  if (!orb) return;
-  orb.classList.remove('state-idle', 'state-listening', 'state-thinking', 'state-speaking');
-  orb.classList.add(`state-${state}`);
+  if (orb) {
+    orb.classList.remove('state-idle', 'state-listening', 'state-thinking', 'state-speaking');
+    orb.classList.add(`state-${state}`);
+  }
+  const bar = document.getElementById('alexa-light-bar');
+  if (bar) {
+    bar.classList.remove('state-idle', 'state-listening', 'state-thinking', 'state-speaking');
+    bar.classList.add(`state-${state}`);
+  }
 }

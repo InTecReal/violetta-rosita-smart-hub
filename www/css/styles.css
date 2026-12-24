@@ -19,12 +19,12 @@
   --safe-right: env(safe-area-inset-right, 16px);
 }
 
-/* Tema 1: Violetta & Rosa */
+/* Tema 1: Alexa Rosa (Violetta & Rosa) */
 body[data-theme="violetta"] {
-  --accent-1: #ff2a85;
-  --accent-2: #9d4edd;
-  --accent-3: #ff007f;
-  --orb-glow: rgba(255, 42, 133, 0.48);
+  --accent-1: #ff2e93;
+  --accent-2: #b5179e;
+  --accent-3: #ff70b8;
+  --orb-glow: rgba(255, 46, 147, 0.52);
 }
 
 /* Tema 2: Blu Elettrico (stile Alexa) */
@@ -443,6 +443,57 @@ body[data-theme="notte"] .ambient-aurora {
 @keyframes captionIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* Barra Luminosa Stile Alexa Rosa */
+.alexa-light-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent-2) 20%, var(--accent-1) 50%, var(--accent-3) 80%, transparent 100%);
+  box-shadow: 0 -4px 22px var(--orb-glow), 0 -1px 8px var(--accent-1);
+  opacity: 0.45;
+  z-index: 80;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: opacity 0.25s ease, height 0.25s ease;
+}
+
+.alexa-light-bar.state-listening {
+  height: 7px;
+  opacity: 1;
+  animation: alexaBarPulse 0.85s ease-in-out infinite;
+}
+
+.alexa-light-bar.state-thinking {
+  height: 6px;
+  opacity: 0.95;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent-1), #ffffff, var(--accent-3), var(--accent-2));
+  background-size: 200% 100%;
+  animation: alexaBarSweep 1.1s linear infinite;
+}
+
+.alexa-light-bar.state-speaking {
+  height: 7px;
+  opacity: 1;
+  animation: alexaBarSpeak 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes alexaBarPulse {
+  0%, 100% { transform: scaleX(0.88); opacity: 0.75; }
+  50% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes alexaBarSweep {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes alexaBarSpeak {
+  from { transform: scaleX(0.75); opacity: 0.8; }
+  to { transform: scaleX(1); opacity: 1; }
 }
 
 .caption-user {
