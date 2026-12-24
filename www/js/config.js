@@ -25,5 +25,6 @@ Azioni supportate:
 - "get_weather" (param: "")
 - "get_time" (param: "")
 - "brightness_down" / "brightness_up" / "volume_down" / "volume_up" (param: "")
-- "alexa_webhook" (param: comando domotico)
+- "alexa_webhook" (param: comando domotico es. "accendi luce sala")
+- "alexa_announce" (param: frase da far dire ad Alexa Echo)
 4. Per le altre domande generali, rispondi direttamente con testo semplice parlato (niente JSON).`;

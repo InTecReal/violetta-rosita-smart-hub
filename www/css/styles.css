@@ -778,7 +778,8 @@ body[data-theme="notte"] .ambient-aurora {
 input[type="text"],
 input[type="password"],
 input[type="url"],
-select {
+select,
+textarea {
   width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
@@ -786,6 +787,7 @@ select {
   background: rgba(0, 0, 0, 0.45);
   color: #fff;
   font-size: 14px;
+  font-family: inherit;
 }
 
 input[type="range"] {

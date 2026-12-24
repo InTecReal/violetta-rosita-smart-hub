@@ -19,7 +19,11 @@ import {
   connectToMonitorRoom,
   disconnectMonitorRoom
 } from './webrtc-monitor.js';
-import { triggerAlexaWebhook } from './alexa-bridge.js';
+import {
+  triggerAlexaWebhook,
+  triggerAlexaSmartCommand,
+  announceOnVoiceMonkey
+} from './alexa-bridge.js';
 import { AlexaRTCSessionAdapter } from './alexa-rtc-bridge.js';
 import { startVoiceTimer, stopVoiceTimer, unlockAudioContext } from './timers.js';
 import { promptPin } from './pin-lock.js';
@@ -153,6 +157,16 @@ function bindUIEvents() {
 
   document.getElementById('btn-test-alexa')?.addEventListener('click', async () => {
     const url = document.getElementById('cfg-alexa-webhook')?.value.trim();
+    const vmToken = document.getElementById('cfg-vm-token')?.value.trim();
+    const vmSpeaker = document.getElementById('cfg-vm-speaker')?.value.trim();
+    if (vmToken && vmSpeaker) {
+      const res = await announceOnVoiceMonkey('Connessione con Violetta e Rosita riuscita!', {
+        voiceMonkeyToken: vmToken,
+        voiceMonkeySpeaker: vmSpeaker
+      });
+      alert(res.ok ? 'Annuncio inviato ad Alexa Voice Monkey!' : `Errore: ${res.reason}`);
+      return;
+    }
     const res = await triggerAlexaWebhook(url, 'test', 'Test connessione da Violetta & Rosita');
     alert(res.ok ? 'Richiesta inviata al Webhook Alexa!' : `Errore: ${res.reason}`);
   });
@@ -369,9 +383,17 @@ async function executeStructuredAction({ action, param, reply }, userText) {
       speakResponse(reply || 'Volume alzato.', userText);
       break;
     case 'alexa_webhook': {
-      const res = await triggerAlexaWebhook(settings.alexaWebhookUrl, 'voice_command', String(param));
+      const res = await triggerAlexaSmartCommand(String(param), settings);
       speakResponse(
         res.ok ? (reply || 'Comando inviato ad Alexa.') : res.reason,
+        userText
+      );
+      break;
+    }
+    case 'alexa_announce': {
+      const res = await announceOnVoiceMonkey(String(param), settings);
+      speakResponse(
+        res.ok ? (reply || 'Annuncio inviato ad Alexa.') : res.reason,
         userText
       );
       break;
@@ -425,8 +447,11 @@ function showCaption(userText, replyText) {
 }
 
 function handleMotionDetected() {
-  if (settings.alexaOnMotion && settings.alexaWebhookUrl) {
+  if (!settings.alexaOnMotion) return;
+  if (settings.alexaWebhookUrl) {
     triggerAlexaWebhook(settings.alexaWebhookUrl, 'motion_detected', 'Movimento rilevato da Violetta & Rosita');
+  } else if (settings.voiceMonkeyToken && settings.voiceMonkeySpeaker) {
+    announceOnVoiceMonkey('Attenzione, movimento rilevato nella stanza.', settings);
   }
 }
 
@@ -480,6 +505,9 @@ function populateSettingsForm() {
   document.getElementById('val-motion-sens').textContent = `${settings.motionSensitivity}%`;
   document.getElementById('cfg-room-code').value = settings.roomCode || '';
   document.getElementById('cfg-webrtc-enabled').checked = Boolean(settings.webrtcEnabled);
+  document.getElementById('cfg-vm-token').value = settings.voiceMonkeyToken || '';
+  document.getElementById('cfg-vm-speaker').value = settings.voiceMonkeySpeaker || '';
+  document.getElementById('cfg-alexa-devices').value = settings.alexaDevicesText || '';
   document.getElementById('cfg-alexa-webhook').value = settings.alexaWebhookUrl || '';
   document.getElementById('cfg-alexa-motion').checked = Boolean(settings.alexaOnMotion);
 }
@@ -495,6 +523,9 @@ function saveSettingsFromUI() {
   settings.motionSensitivity = Number(document.getElementById('cfg-motion-sens').value);
   settings.roomCode = document.getElementById('cfg-room-code').value.trim() || settings.roomCode;
   settings.webrtcEnabled = document.getElementById('cfg-webrtc-enabled').checked;
+  settings.voiceMonkeyToken = document.getElementById('cfg-vm-token').value.trim();
+  settings.voiceMonkeySpeaker = document.getElementById('cfg-vm-speaker').value.trim();
+  settings.alexaDevicesText = document.getElementById('cfg-alexa-devices').value.trim();
   settings.alexaWebhookUrl = document.getElementById('cfg-alexa-webhook').value.trim();
   settings.alexaOnMotion = document.getElementById('cfg-alexa-motion').checked;
 

@@ -226,14 +226,20 @@
         </div>
 
         <div class="setting-group">
-          <h3>Ponte Amazon Alexa (Webhook / Skill)</h3>
-          <label for="cfg-alexa-webhook">URL Webhook (Voice Monkey / IFTTT)</label>
+          <h3>Ponte Amazon Alexa (Voice Monkey v3 / IFTTT)</h3>
+          <label for="cfg-vm-token">Voice Monkey Token (v3)</label>
+          <input id="cfg-vm-token" type="password" placeholder="Incolla il tuo API Token Voice Monkey" autocomplete="off" />
+          <label for="cfg-vm-speaker">Speaker ID Alexa (es. nexus-wduu7)</label>
+          <input id="cfg-vm-speaker" type="text" placeholder="es. nexus-wduu7" autocomplete="off" />
+          <label for="cfg-alexa-devices">Dispositivi / Routine Alexa (1 per riga: <code>nome | url_trigger</code>)</label>
+          <textarea id="cfg-alexa-devices" rows="3" placeholder="accendi luce | https://api-v3.voicemonkey.io/trigger?token=...&amp;device=..."></textarea>
+          <label for="cfg-alexa-webhook">URL Webhook Generale (opzionale)</label>
           <div class="input-row">
-            <input id="cfg-alexa-webhook" type="url" placeholder="https://api-v2.voicemonkey.io/trigger?..." />
+            <input id="cfg-alexa-webhook" type="url" placeholder="https://api-v3.voicemonkey.io/trigger?..." />
             <button id="btn-test-alexa" type="button" class="small-btn">Testa</button>
           </div>
           <label class="toggle-row">
-            <span>Invia notifica Alexa su rilevamento movimento</span>
+            <span>Invia notifica / annuncio Alexa su rilevamento movimento</span>
             <input id="cfg-alexa-motion" type="checkbox" />
           </label>
         </div>

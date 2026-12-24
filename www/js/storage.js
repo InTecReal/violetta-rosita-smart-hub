@@ -14,6 +14,9 @@ const DEFAULT_SETTINGS = {
   webrtcEnabled: true,
   alexaWebhookUrl: '',
   alexaOnMotion: false,
+  voiceMonkeyToken: '',
+  voiceMonkeySpeaker: '',
+  alexaDevicesText: '',
   pin: ''
 };
 

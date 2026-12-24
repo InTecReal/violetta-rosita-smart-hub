@@ -5,10 +5,13 @@ export async function triggerAlexaWebhook(webhookUrl, eventName = 'command', det
 
   try {
     const url = new URL(webhookUrl);
-    if (eventName) url.searchParams.set('vr_event', eventName);
-    if (detail) url.searchParams.set('vr_detail', detail);
+    if (eventName && !url.searchParams.has('vr_event')) {
+      url.searchParams.set('vr_event', eventName);
+    }
+    if (detail && !url.searchParams.has('vr_detail')) {
+      url.searchParams.set('vr_detail', detail);
+    }
 
-    // Try standard CORS fetch first, fall back to no-cors for Voice Monkey / IFTTT on Safari
     try {
       const res = await fetch(url.toString(), {
         method: 'POST',
@@ -23,4 +26,57 @@ export async function triggerAlexaWebhook(webhookUrl, eventName = 'command', det
   } catch (err) {
     return { ok: false, reason: err.message };
   }
+}
+
+export async function announceOnVoiceMonkey(speechText, settings) {
+  const token = settings?.voiceMonkeyToken?.trim();
+  const device = settings?.voiceMonkeySpeaker?.trim();
+  if (!token || !device) {
+    return { ok: false, reason: 'Configura Token e Speaker ID di Voice Monkey nelle impostazioni.' };
+  }
+
+  const url = `https://api-v3.voicemonkey.io/announce?token=${encodeURIComponent(token)}&device=${encodeURIComponent(device)}&speech=${encodeURIComponent(speechText)}`;
+  try {
+    await fetch(url, { method: 'GET', mode: 'no-cors' });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
+export function parseAlexaDevices(devicesText) {
+  if (!devicesText) return [];
+  return devicesText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && line.includes('|'))
+    .map((line) => {
+      const [namePart, ...urlParts] = line.split('|');
+      return {
+        name: namePart.trim().toLowerCase(),
+        url: urlParts.join('|').trim()
+      };
+    })
+    .filter((d) => d.name && d.url);
+}
+
+export async function triggerAlexaSmartCommand(commandText, settings) {
+  const lower = String(commandText || '').toLowerCase();
+  const devices = parseAlexaDevices(settings?.alexaDevicesText);
+
+  // Match custom named Alexa Routine/Device (e.g. "accendi luce sala" -> "luce sala")
+  const matched = devices.find((d) => lower.includes(d.name) || d.name.split(/\s+/).every((w) => w.length > 2 && lower.includes(w)));
+  if (matched) {
+    return triggerAlexaWebhook(matched.url, 'device_command', commandText);
+  }
+
+  // If user configured a Voice Monkey Token + Device ID, build trigger or announce automatically
+  if (settings?.alexaWebhookUrl) {
+    return triggerAlexaWebhook(settings.alexaWebhookUrl, 'voice_command', commandText);
+  }
+
+  return {
+    ok: false,
+    reason: 'Nessun dispositivo o webhook Alexa configurato per questo comando.'
+  };
 }
